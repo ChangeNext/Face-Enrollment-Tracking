@@ -1,0 +1,42 @@
+# ============================================================
+# Face Recognition PoC - Python 3.11
+# conda create -n vision_poc python=3.11 -y
+# conda activate vision_poc
+# pip install -r requirements.txt
+# ============================================================
+
+# --- GUI ---
+PySide6>=6.6,<6.9
+
+# --- Vision / Detection / Tracking ---
+ultralytics>=8.3.0          # YOLO + ByteTrack (track mode)
+opencv-contrib-python>=4.10  # VideoCapture + YuNet(FaceDetectorYN) + warpAffine
+                             # contrib 빌드여야 YuNet ONNX 로딩이 안정적이다
+
+# --- Face Recognition Encoder ---
+# CPU only  : onnxruntime
+# NVIDIA GPU: onnxruntime-gpu
+# 둘 중 하나만 설치할 것. 아래는 GPU 기본.
+#
+# !! 버전 주의 !!
+# onnxruntime-gpu 의 CUDA major 버전이 torch 의 CUDA major 버전과 같아야 한다.
+#   torch cu12x (기본) -> onnxruntime-gpu 1.22.x  (CUDA 12 + cuDNN 9)
+#   onnxruntime-gpu 1.23 이상은 CUDA 13 을 요구해서 CPU 로 조용히 fallback 된다.
+# 실제 사용 Provider 는 프로그램 시작 시 로그에 찍히므로 반드시 확인할 것.
+onnxruntime-gpu==1.22.0 ; platform_system != "Darwin"
+onnxruntime>=1.18 ; platform_system == "Darwin"
+
+# --- Detector ONNX export (scripts/export_onnx.py) ---
+# YOLO 를 ONNX 로 export 하면 추론이 약 2배 빨라진다.
+# (작은 모델이라 GPU 연산이 아니라 커널 실행 오버헤드가 병목이기 때문)
+onnx>=1.16
+onnxslim>=0.1.30
+
+# --- Core ---
+numpy>=1.26,<2.3
+PyYAML>=6.0
+# overlay 에 한글 이름을 그리기 위해 필요 (cv2.putText 는 한글 미지원)
+Pillow>=10.0
+
+# --- Test ---
+pytest>=8.0

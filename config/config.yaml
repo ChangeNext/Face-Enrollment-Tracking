@@ -1,0 +1,150 @@
+# ============================================================
+# Face Recognition PoC - Configuration
+# ============================================================
+# 이 파일의 모든 숫자는 PoC 영상으로 반드시 튜닝해야 한다.
+# 코드에서 하드코딩하지 말고 항상 여기서 읽어온다.
+# ============================================================
+
+models:
+  # YOLO26 face detector
+  # ------------------------------------------------------------
+  # ONNX 로 export 한 모델을 쓴다. PyTorch eager 대비 약 2배 빠르다.
+  #   PyTorch .pt imgsz=640  16.4 ms
+  #   ONNX+ORT    imgsz=480   7.6 ms   (2.2배)
+  # 이 모델은 yolo26n-face.pt 에서 만든 것이다:
+  #   python scripts/export_onnx.py --imgsz 480
+  #
+  # !! 주의 !! export 모델은 입력 크기가 고정이다.
+  #            아래 detection.imgsz 와 반드시 같아야 한다.
+  #            원본 .pt 를 쓰려면 face_detector 를 models/yolo26n-face.pt 로 바꾸면 된다
+  #            (그 경우 imgsz 는 자유롭게 바꿔도 된다).
+  face_detector: models/yolo26n-face_480.onnx
+  # InsightFace ArcFace R50 @ WebFace600K (512-D embedding)
+  face_encoder: models/w600k_r50.onnx
+  # OpenCV YuNet - 5-point landmark fallback (detector가 landmark 미제공 시)
+  landmark_fallback: models/face_detection_yunet_2026may.onnx
+
+  # encoder 교체용. 'arcface_r50' | 'mobilefacenet'
+  # PoC 기본값은 R50.
+  encoder_type: arcface_r50
+  # mobilefacenet 사용 시 경로 (encoder_type 이 mobilefacenet 일 때만 사용)
+  face_encoder_light: models/w600k_mbf.onnx
+
+runtime:
+  # onnxruntime provider 우선순위. CUDA 없으면 자동으로 CPU fallback.
+  prefer_cuda: true
+  # YOLO device: 'auto' | 'cpu' | '0' | 'cuda:0'
+  yolo_device: auto
+
+detection:
+  conf: 0.40
+  iou: 0.45
+  # export 한 ONNX 모델의 입력 크기와 반드시 일치해야 한다 (models.face_detector 주석 참고).
+  # 크기를 바꾸려면 재export: python scripts/export_onnx.py --imgsz <크기>
+  imgsz: 480
+  # YuNet ROI crop 시 bbox 주변 margin 비율
+  roi_margin: 0.30
+
+enrollment:
+  sample_fps: 5              # 영상에서 초당 몇 프레임을 후보로 뽑을지
+  min_face_size: 80          # px, 짧은 변 기준
+  min_detection_conf: 0.50
+  min_blur_var: 40.0         # Laplacian variance 하한 (낮으면 흐릿함)
+  brightness_min: 40.0       # grayscale mean 하한
+  brightness_max: 225.0      # grayscale mean 상한
+  embeddings_per_pose_min: 3
+  embeddings_per_pose_max: 5
+  # 같은 pose 내 연속 프레임 중복 방지
+  min_frame_gap: 3           # 후보 인덱스 간 최소 간격
+  max_cosine_similarity: 0.985  # 이보다 유사하면 중복으로 간주해 버림
+  # 얼굴이 2개 이상 검출된 프레임 처리: true 면 skip(권장), false 면 가장 큰 얼굴 사용
+  skip_multi_face_frames: true
+
+pose:
+  # 5-point landmark 기반 yaw_proxy 임계값 (실제 각도가 아님!)
+  # yaw_proxy < -yaw_threshold  -> LEFT
+  # |yaw_proxy| <= yaw_threshold -> FRONTAL
+  # yaw_proxy >  yaw_threshold  -> RIGHT
+  yaw_threshold: 0.15
+
+  # --- 적응형 pose 분류 ---
+  # yaw_proxy 는 사람마다 '정면' 값이 다르다 (얼굴 비대칭 / 코 높이 / 카메라 각도).
+  # 실측: 같은 좌->정면->우 스윕 영상인데
+  #   인물A 중앙값 -0.083 -> 고정 ±0.15 로는 RIGHT 가 0개
+  #   인물B 중앙값 +0.013 -> 고정 ±0.15 로는 LEFT 가 0개
+  # 등록 영상 전체의 yaw_proxy 분포를 본 뒤 33/67 분위수로 경계를 잡으면
+  # 두 경우 모두 17/16/17 로 고르게 나뉜다.
+  adaptive: true
+  # 단, 고개를 거의 안 돌린 영상에 분위수를 적용하면 정면 프레임을 LEFT/RIGHT 로
+  # 잘못 라벨링해 Gallery 가 오염된다. 회전 폭(p90-p10)이 이 값 미만이면
+  # 고정 임계값으로 되돌아가고 사용자에게 다시 찍으라고 경고한다.
+  min_yaw_spread: 0.18
+
+  # geometry 가 불안정할 때(눈 간격이 지나치게 좁을 때 등) 사용할 최소 눈 간격 비율
+  min_eye_dist_ratio: 0.15
+
+recognition:
+  embedding_dim: 512
+  # --------------------------------------------------------
+  # !!! 주의 !!!
+  # 아래 threshold 는 최종값이 아니라 PLACEHOLDER 이다.
+  # 실제 PoC 영상으로 ROC 를 그려보고 반드시 재튜닝해야 한다.
+  # (조명/해상도/인종/카메라에 따라 최적값이 크게 달라진다)
+  # --------------------------------------------------------
+  acquire_threshold: 0.50    # T_acquire : CONFIRMED 로 승격하기 위한 하한
+  maintain_threshold: 0.40   # T_maintain: 이미 CONFIRMED 인 track 유지 하한
+  score_margin: 0.05         # 1위 - 2위 person score 차이 하한
+  top_k: 3                   # person score = 상위 K개 similarity 평균
+
+  confirmation_window: 5     # 최근 N개의 유효 recognition 결과를 본다
+  confirmation_required: 3   # 그 중 동일 person_id 가 M회 이상이면 CONFIRMED
+
+  # CANDIDATE/UNKNOWN 상태에서 재시도 간격 (프레임)
+  retry_interval_frames: 5
+  # UNKNOWN 확정 전 최대 시도 횟수 (초과 시 재시도 빈도를 낮춤)
+  max_attempts_before_backoff: 8
+  backoff_interval_frames: 45
+
+  enable_periodic_revalidation: true
+  revalidation_interval_sec: 1.0
+
+  # recognition 요청 시 face crop 최소 크기 (이보다 작으면 요청 자체를 하지 않음)
+  min_face_size: 60
+  min_blur_var: 25.0
+
+  # 비동기 큐 정책
+  queue_size: 16             # RecognitionRequest 큐 최대 길이
+  max_request_lag_frames: 45 # 이보다 오래된 요청은 처리 전에 drop
+  max_requests_per_frame: 3  # 한 프레임에서 새로 넣을 수 있는 요청 수 상한
+
+tracking:
+  tracker: config/bytetrack_face.yaml
+  # 이 프레임 수 이상 안 보이면 identity 를 EXPIRED 로 전환
+  # (bytetrack track_buffer 와 맞추거나 조금 크게 잡는다)
+  expire_after_frames: 45
+  # EXPIRED identity 를 메모리에서 완전히 제거하기까지의 프레임 수
+  purge_after_frames: 600
+
+database:
+  path: data/gallery.db
+  preview_dir: data/previews
+
+logging:
+  level: INFO
+  file: data/app.log
+  # inference event CSV
+  event_csv: data/events.csv
+  enable_event_csv: true
+
+debug:
+  save_aligned_faces: false
+  save_recognition_faces: false
+  aligned_dir: data/debug/aligned
+  recognition_dir: data/debug/recognition
+  # Debug View 패널(Raw crop / landmark / aligned / top-k score) 기본 표시 여부
+  show_debug_panel: true
+
+ui:
+  theme: dark
+  # inference preview 최대 표시 폭 (성능용)
+  preview_max_width: 1280

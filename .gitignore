@@ -1,0 +1,54 @@
+# ============================================================
+# Face Recognition PoC — .gitignore
+# ============================================================
+
+# --- 모델 파일 ---
+# 용량이 크고(w600k_r50.onnx 는 167MB 로 GitHub 100MB 제한 초과) 재배포 대상이 아니다.
+# 아래 스크립트로 언제든 다시 받거나 만들 수 있다:
+#   python scripts/download_models.py
+#   python scripts/export_onnx.py
+models/*.pt
+models/*.onnx
+models/*.engine
+
+# --- 런타임 / 생성 데이터 ---
+data/gallery.db
+data/gallery.db-wal
+data/gallery.db-shm
+data/*.db
+data/*.db-wal
+data/*.db-shm
+data/previews/
+data/debug/
+data/test_videos/
+data/*.csv
+data/*.log
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# --- 가상환경 ---
+.venv/
+venv/
+env/
+
+# --- 에디터 / OS ---
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+desktop.ini

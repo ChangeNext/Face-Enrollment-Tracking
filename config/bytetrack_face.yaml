@@ -1,0 +1,17 @@
+# Ultralytics ByteTrack config for FACE tracking
+# ------------------------------------------------------------
+# 얼굴은 사람 몸통보다 작고 빠르게 움직이며, 옆모습에서 conf 가 떨어진다.
+# 그래서 기본 bytetrack.yaml 보다 threshold 를 낮게 잡았다.
+# 실제 PoC 영상으로 반드시 튜닝할 것.
+# ------------------------------------------------------------
+tracker_type: bytetrack
+
+track_high_thresh: 0.25   # 1차 association 에 사용할 high-confidence 하한
+track_low_thresh: 0.10    # 2차 association 에 사용할 low-confidence 하한
+new_track_thresh: 0.25    # 새 track 을 생성할 confidence 하한
+track_buffer: 30          # 이 프레임 수 동안 미검출이면 track 제거
+match_thresh: 0.8         # IoU matching threshold
+fuse_score: true          # IoU 에 detection score 를 곱해서 matching
+
+# ultralytics 최신 버전 호환 필드 (없으면 무시됨)
+gmc_method: null
